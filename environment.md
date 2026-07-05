@@ -1,0 +1,216 @@
+# Environment
+
+Generated: 2026-06-27T20:04:01+02:00
+
+```text
+OS: ProductName:		macOS
+ProductVersion:		26.5.1
+BuildVersion:		25F80
+Arch: arm64
+tmux: tmux 3.6b
+tmux binary: /opt/homebrew/bin/tmux
+Homebrew prefix: /opt/homebrew
+Current tmux sessions: AI: 3 windows (created Sat Jun 27 19:52:02 2026) (attached)
+servers: 2 windows (created Sat Jun 27 19:52:02 2026)
+Current tmux clients: client=/dev/ttys001 tty=/dev/ttys001 term=xterm-256color flags=attached,focused,UTF-8
+```
+
+Relevant tmux config:
+
+```tmux
+run-shell " \
+  mkdir -p ~/.tmux/plugins && \
+  if [ ! -d ~/.tmux/plugins/tpm ]; then \
+    git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm; \
+  fi \
+"
+
+set-option -g status-position top
+# List of TPM-managed plugins
+set -g @plugin 'tmux-plugins/tpm'
+# set -g @plugin 'catppuccin/tmux'
+# set -g @catppuccin_flavor 'mocha'
+set -g @plugin 'omerxx/catppuccin-tmux'
+set -g @plugin 'tmux-plugins/tmux-resurrect'
+set -g @plugin 'christoomey/vim-tmux-navigator'
+set -g @plugin 'tmux-plugins/tmux-continuum'
+set -g @plugin 'omerxx/tmux-sessionx'
+set -g @sessionx-bind 'o'
+set -g @sessionx-window-height '85%'
+set -g @sessionx-window-width '75%'
+set -g @sessionx-zoxide-mode 'on'
+set -g @sessionx-custom-paths-subdirectories 'false'
+set -g @sessionx-filter-current 'false'
+set -g @sessionx-zoxide-mode 'on'
+#####
+# set -g @plugin 'tmux-plugins/tmux-yank'
+
+# set -g default-terminal 'tmux-256color'
+set -g default-terminal 'screen-256color'
+# set -as terminal-overrides ',xterm-256color:Tc'
+set -ga terminal-overrides ',*:E3='
+
+# tmux-resurrect configurations
+set -g @resurrect-save 15
+set -g @resurrect-restore-script-path "/home/bananc/.tmux/plugins/tmux-resurrect/scripts/restore.sh"
+set -g @resurrect-save-script-path "/home/bananc/.tmux/plugins/tmux-resurrect/scripts/save.sh"
+set -g @resurrect-strategy-irb "default_strategy"
+set -g @resurrect-strategy-mosh-client "default_strategy"
+
+# TMUX settings
+set -g mouse on
+# CSI-u extended keys broke multiline paste in apps that don't understand them.
+set -g extended-keys off
+# set -g extended-keys-format csi-u
+set -g prefix C-a
+unbind C-b
+bind C-a send-prefix
+# set -g default-shell /usr/bin/zsh
+if-shell 'uname | grep -q Darwin' \
+  "set -g default-shell /opt/homebrew/bin/zsh" \
+  "set -g default-shell /usr/bin/zsh"
+
+set -g status on
+set -g status-bg colour235
+set -g status-fg white
+set -g status-left "[#{session_name}] "
+set -g status-right "#{?window_bigger,[#{window_offset_x}#,#{window_offset_y}] ,}\"#{=21:pane_title}\" %H:%M %d-%b-%y"
+set -g base-index 1
+set -g renumber-windows on
+set -g escape-time 0
+set -g detach-on-destroy off
+
+set -s user-keys[0] "\e[7721u"
+set -s user-keys[1] "\e[7722u"
+set -s user-keys[2] "\e[7731u"
+set -s user-keys[3] "\e[7732u"
+set -s user-keys[4] "\e[7733u"
+set -s user-keys[5] "\e[7734u"
+set -s user-keys[6] "\e[7735u"
+set -s user-keys[7] "\e[7736u"
+set -s user-keys[8] "\e[7737u"
+set -s user-keys[9] "\e[7738u"
+set -s user-keys[10] "\e[7739u"
+bind -n User0 switch-client -p
+bind -n User1 switch-client -n
+bind -n User2 select-window -t :1
+bind -n User3 select-window -t :2
+bind -n User4 select-window -t :3
+bind -n User5 select-window -t :4
+bind -n User6 select-window -t :5
+bind -n User7 select-window -t :6
+bind -n User8 select-window -t :7
+bind -n User9 select-window -t :8
+bind -n User10 select-window -t :9
+bind Up switch-client -p
+bind Down switch-client -n
+
+bind -n C-h select-pane -L
+bind -n C-j select-pane -U
+bind -n C-k select-pane -D
+bind -n C-l select-pane -R
+
+bind-key x kill-pane
+
+bind -T choose-tree j send-keys Down 
+bind -T choose-tree k send-keys Up
+
+bind C-s run-shell "$HOME/.tmux/plugins/tmux-resurrect/scripts/save.sh"
+#where C-r dont know but works
+
+# bind-key <Up> resize-pane -U 5
+# bind-key <Down> resize-pane -D 5
+# bind-key <Left> resize-pane -L 5
+# bind-key <Right> resize-pane -R 5
+
+bind -n C-Up resize-pane -U 2
+bind -n C-Down resize-pane -D 3
+bind -n C-Left resize-pane -L 2
+bind -n C-Right resize-pane -R 3
+bind -n C-S-Up resize-pane -U 2
+bind -n C-S-Down resize-pane -D 3
+bind -n C-S-Left resize-pane -L 2
+bind -n C-S-Right resize-pane -R 3
+# set-option -g clipboard on
+
+bind-key ";" command-prompt 
+bind-key P display-popup -E -w 100% -h 100% "$HOME/.pi/agent/bin/pi-session-finder"
+
+set -g @catppuccin_window_left_separator ""
+set -g @catppuccin_window_right_separator " "
+set -g @catppuccin_window_middle_separator " █"
+set -g @catppuccin_window_number_position "right"
+set -g @catppuccin_window_default_fill "number"
+set -g @catppuccin_window_default_text "#W"
+set -g @catppuccin_window_current_fill "number"
+set -g @catppuccin_window_current_text "#W#{?window_zoomed_flag,(),}"
+# set -g @catppuccin_status_modules_right "directory date_time"
+set -g @catppuccin_status_modules_right "date_time"
+set -g @catppuccin_status_modules_left "session"
+set -g @catppuccin_status_left_separator  " "
+set -g @catppuccin_status_right_separator " "
+set -g @catppuccin_status_right_separator_inverse "no"
+set -g @catppuccin_status_fill "icon"
+set -g @catppuccin_status_connect_separator "no"
+set -g @catppuccin_directory_text "#{b:pane_current_path}"
+set -g @catppuccin_meetings_text "#($HOME/.config/tmux/scripts/cal.sh)"
+set -g @catppuccin_date_time_text "%H:%M"
+# TMUX COPY MODE
+setw -g mode-keys vi
+bind-key -T copy-mode-vi 'v' send -X begin-selection     # Begin selection in copy mode.
+bind-key -T copy-mode-vi 'C-v' send -X rectangle-toggle  # Begin selection in copy mode.
+bind-key -T copy-mode-vi 'y' send -X copy-selection      # Yank selection in copy mode.
+unbind-key -T copy-mode-vi v
+
+# Scroll fewer lines per mouse wheel tick in tmux scrollback.
+bind-key -T copy-mode-vi WheelUpPane select-pane \; send-keys -X -N 2 scroll-up
+bind-key -T copy-mode-vi WheelDownPane select-pane \; send-keys -X -N 2 scroll-down
+bind-key -T copy-mode WheelUpPane select-pane \; send-keys -X -N 2 scroll-up
+bind-key -T copy-mode WheelDownPane select-pane \; send-keys -X -N 2 scroll-down
+
+# Initialize TPM (keep this at the bottom)
+run '~/.tmux/plugins/tpm/tpm'
+
+
+# Required by image.nvim/Ghostty graphics cleanup; see GitHub commit f646abb.
+set -g focus-events on
+set -g allow-passthrough on
+set -g set-clipboard on
+set -as terminal-features ',xterm-256color:clipboard'
+
+set -g mouse on
+set -g history-limit 20000
+
+# Log every tmux copy-mode entry attempt; this is the crash path on macOS ARM.
+set -g @copy_mode_log "$HOME/.tmux-copy-mode.log"
+set-hook -g pane-mode-changed 'run-shell -b "$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log hook:#{pane_mode}"'
+bind-key [ run-shell "$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log prefix-[" \; copy-mode
+bind-key PPage run-shell "$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log PPage" \; copy-mode -u
+bind-key -T root WheelUpPane if-shell -F "#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}" "send-keys -M" "run-shell '$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log WheelUpPane' \; copy-mode -e"
+bind-key -T root MouseDrag1Pane if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" "send-keys -M" "run-shell '$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log MouseDrag1Pane' \; copy-mode -M"
+bind-key -T root DoubleClick1Pane select-pane -t = \; if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" "send-keys -M" "run-shell '$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log DoubleClick1Pane' \; copy-mode -H \; send-keys -X select-word \; run-shell -d 0.3 \; send-keys -X copy-pipe-and-cancel"
+bind-key -T root TripleClick1Pane select-pane -t = \; if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" "send-keys -M" "run-shell '$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log TripleClick1Pane' \; copy-mode -H \; send-keys -X select-line \; run-shell -d 0.3 \; send-keys -X copy-pipe-and-cancel"
+bind-key -T root MouseDown1ScrollbarUp run-shell "$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log MouseDown1ScrollbarUp" \; copy-mode -u
+bind-key -T root MouseDown1ScrollbarDown run-shell "$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log MouseDown1ScrollbarDown" \; copy-mode -d
+bind-key -T root MouseDrag1ScrollbarSlider run-shell "$HOME/Documents/my-vim-env/bin/tmux-copy-mode-log MouseDrag1ScrollbarSlider" \; copy-mode -S
+
+# this works from the shell:
+# bind-key g send-keys "open $(git remote get-url origin)" Enter
+# this works from any TUI:
+bind-key g run-shell -b '
+  cd "#{pane_current_path}" || exit
+  if command -v gh >/dev/null 2>&1; then
+    gh repo view --web >/dev/null 2>&1
+  else
+    url=$(git remote get-url origin 2>/dev/null) || { tmux display-message "No git remote here"; exit 0; }
+    url=$(printf "%s" "$url" | sed -E "s#(git@|ssh://git@)([^:/]+)[:/]([^/]+)/([^/]+)(\\.git)?#https://\\2/\\3/\\4#")
+    open -g "$url"
+  fi
+'
+
+# this code cannot be more self explenatiory
+bind % split-window -h -c "#{pane_current_path}"
+bind '"' split-window -v -c "#{pane_current_path}"
+# bind c new-window -c "#{pane_current_path}"
+
+```
