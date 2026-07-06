@@ -100,6 +100,28 @@ User rejected that because mouse scrollback is required. It was reverted/restore
 b69c20d Restore mouse copy-mode click bindings
 ```
 
+## 2026-07-06 deep investigation (Claude)
+
+- Disassembled the exact crashing binary (UUID match with the .ips): the abort is
+  `free(linedata[py].celldata)` on a grid calloc'd microseconds earlier inside
+  `screen_init` (tail call hides the frame). Fresh calloc'd memory contained garbage.
+- Mined upstream: #4777/#4790/#4888/#4962/#5159/#5302. 3.6b contains NO fixes;
+  3.7+ has two partial ones (`035a2f35`, `2c7f73f9`) that did not stop it.
+  nicm added `grid_check_is_clear()` asserts to master (Jun 29-30) testing exactly
+  the dirty-fresh-calloc theory, and fixed adjacent stale-pointer bugs (Jul 4-5).
+- Built instrumented `next-3.8` (branch `anton-debug`: master + forensic hexdump/
+  recycling-ring reporter to `~/.tmux-grid-corruption.log`) and an ASAN build.
+- Built `tools/libquarantine.dylib`: freed >=128KB blocks are mprotect(PROT_NONE)
+  quarantined; a stale write crashes AT the culprit and stamps `~/.tmux-quarantine.log`.
+  Verified against stock 3.6b. Also acts as a mitigation (no dirty recycling).
+- Built `tools/calloc-prober` (standalone Apple-bug detector) and
+  `tools/stress-copy-mode.sh` (copy-mode churn harness); ran 4h of both
+  harnesses (sockets hunt-debug/hunt-stock) + prober (~02:30-06:37).
+- 4h results: no repro anywhere — 42,827 instrumented cycles clean, 37,211
+  stock+quarantine cycles clean, 29.4TB of calloc verified zero. Conclusion:
+  only a long-lived instrumented daily server will catch this.
+- Full details: `analysis-2026-07-06.md`.
+
 ## Current state
 
 Mouse scrollback is intentionally enabled despite crash risk.
@@ -109,3 +131,14 @@ Logging remains active, so future crashes should keep recording the last copy-mo
 ```text
 ~/.tmux-copy-mode.log
 ```
+
+Next crash evidence sources (in addition to the .ips):
+
+```text
+~/.tmux-grid-corruption.log   (instrumented build)
+~/.tmux-quarantine.log        (quarantined daily server)
+~/.calloc-prober.log          (standalone allocator prober)
+```
+
+Recommended daily setup: `tools/run-quarantined-tmux.sh` with
+`TMUX_BIN=install/master-debug/bin/tmux` (see analysis doc §5).

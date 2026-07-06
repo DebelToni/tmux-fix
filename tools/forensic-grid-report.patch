@@ -1,0 +1,229 @@
+From e9e979fd76ecd0f144ec18d464920c03a531a1a2 Mon Sep 17 00:00:00 2001
+From: DebelToni <anton.ivanov.hristov@gmail.com>
+Date: Mon, 6 Jul 2026 02:14:21 +0200
+Subject: [PATCH] Forensic corruption report for grid_check_is_clear on macOS
+
+On dirty-fresh-grid detection, append a detailed report to
+~/.tmux-grid-corruption.log (hexdump of dirty grid_line structs,
+malloc_size introspection, ring of recently created/destroyed linedata
+blocks to prove/disprove block recycling) before aborting.
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+---
+ grid.c | 174 ++++++++++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 166 insertions(+), 8 deletions(-)
+
+diff --git a/grid.c b/grid.c
+index d03352f0..bdef9f4e 100644
+--- a/grid.c
++++ b/grid.c
+@@ -60,11 +60,149 @@ static const struct grid_cell_entry grid_cleared_entry = {
+ };
+ 
+ #ifdef __APPLE__
++#include <malloc/malloc.h>
++#include <fcntl.h>
++#include <time.h>
++#include <unistd.h>
++
++/*
++ * Forensic ring of recently created/destroyed linedata blocks so a
++ * corruption report can show whether a dirty "fresh" calloc block is a
++ * recycled allocation (GitHub tmux/tmux issues 4962/5302 debugging).
++ */
++struct grid_lifelog_entry {
++	void		*linedata;
++	size_t		 bytes;
++	u_int		 lines;
++	time_t		 when;
++	int		 created;	/* 1 = grid_create, 0 = grid_destroy */
++};
++static struct grid_lifelog_entry grid_lifelog[64];
++static u_int grid_lifelog_idx;
++
++static void
++grid_lifelog_record(void *linedata, u_int lines, int created)
++{
++	struct grid_lifelog_entry	*e;
++
++	if (linedata == NULL)
++		return;
++	e = &grid_lifelog[grid_lifelog_idx++ % 64];
++	e->linedata = linedata;
++	e->bytes = malloc_size(linedata);
++	e->lines = lines;
++	e->when = time(NULL);
++	e->created = created;
++}
++
++static size_t
++grid_report_append(char *buf, size_t sz, size_t off, const char *fmt, ...)
++{
++	va_list	ap;
++	int	n;
++
++	if (off >= sz - 1)
++		return (off);
++	va_start(ap, fmt);
++	n = vsnprintf(buf + off, sz - off, fmt, ap);
++	va_end(ap);
++	if (n < 0)
++		return (off);
++	off += n;
++	if (off >= sz - 1)
++		off = sz - 1;
++	return (off);
++}
++
++static void
++grid_report_dirty(struct grid *gd, u_int first_dirty, u_int ndirty)
++{
++	char				 path[1024], buf[8192];
++	const char			*home = getenv("HOME");
++	int				 fd, looks_recycled;
++	u_int				 yy, ny, i, shown;
++	size_t				 off = 0;
++	struct grid_line		*gl;
++	struct grid_lifelog_entry	*e;
++	uint64_t			*q;
++
++	snprintf(path, sizeof path, "%s/.tmux-grid-corruption.log",
++	    home == NULL ? "/tmp" : home);
++	fd = open(path, O_WRONLY|O_APPEND|O_CREAT, 0644);
++	if (fd == -1)
++		return;
++
++	ny = gd->hsize + gd->sy;
++	off = grid_report_append(buf, sizeof buf, off,
++	    "==== tmux grid corruption %lld pid=%ld caller=%p ====\n"
++	    "grid=%p sx=%u sy=%u hsize=%u hscrolled=%u hlimit=%u flags=%#x\n"
++	    "linedata=%p lines=%u want_bytes=%zu malloc_size=%zu\n"
++	    "first_dirty_line=%u dirty_lines=%u of %u\n",
++	    (long long)time(NULL), (long)getpid(),
++	    __builtin_return_address(0), (void *)gd, gd->sx, gd->sy,
++	    gd->hsize, gd->hscrolled, gd->hlimit, gd->flags,
++	    (void *)gd->linedata, ny, ny * sizeof *gd->linedata,
++	    malloc_size(gd->linedata), first_dirty, ndirty, ny);
++
++	shown = 0;
++	for (yy = first_dirty; yy < ny && shown < 8; yy++) {
++		gl = &gd->linedata[yy];
++		if (gl->celldata == NULL && gl->cellused == 0 &&
++		    gl->cellsize == 0 && gl->extddata == NULL &&
++		    gl->extdsize == 0 && gl->flags == 0 && gl->time == 0)
++			continue;
++		q = (uint64_t *)gl;
++		off = grid_report_append(buf, sizeof buf, off,
++		    "line[%u]: %016llx %016llx %016llx %016llx %016llx "
++		    "(celldata=%p msize=%zu cellused=%u cellsize=%u "
++		    "extddata=%p extdsize=%u flags=%#x)\n", yy,
++		    (unsigned long long)q[0], (unsigned long long)q[1],
++		    (unsigned long long)q[2], (unsigned long long)q[3],
++		    (unsigned long long)q[4], (void *)gl->celldata,
++		    gl->celldata == NULL ? 0 : malloc_size(gl->celldata),
++		    gl->cellused, gl->cellsize, (void *)gl->extddata,
++		    gl->extdsize, gl->flags);
++		shown++;
++	}
++
++	looks_recycled = 0;
++	for (i = 0; i < 64; i++) {
++		e = &grid_lifelog[i];
++		if (e->linedata == NULL)
++			continue;
++		if (e->linedata == gd->linedata && !e->created) {
++			looks_recycled = 1;
++			off = grid_report_append(buf, sizeof buf, off,
++			    "MATCH: linedata %p was destroyed at %lld "
++			    "(%u lines, %zu bytes) and recycled\n",
++			    e->linedata, (long long)e->when, e->lines,
++			    e->bytes);
++		}
++	}
++	off = grid_report_append(buf, sizeof buf, off,
++	    "recycled_match=%d; last lifelog entries "
++	    "(+=create -=destroy):\n", looks_recycled);
++	for (i = 0; i < 64; i++) {
++		e = &grid_lifelog[(grid_lifelog_idx + i) % 64];
++		if (e->linedata == NULL)
++			continue;
++		off = grid_report_append(buf, sizeof buf, off,
++		    "  %c %p %zu bytes %u lines t=%lld\n",
++		    e->created ? '+' : '-', e->linedata, e->bytes,
++		    e->lines, (long long)e->when);
++	}
++	off = grid_report_append(buf, sizeof buf, off, "====\n");
++
++	write(fd, buf, off);
++	fsync(fd);
++	close(fd);
++}
++
+ void
+ grid_check_is_clear(struct grid *gd)
+ {
+ 	struct grid_line	*gl;
+-	u_int			 yy, ny;
++	u_int			 yy, ny, first_dirty = 0, ndirty = 0;
+ 
+ 	assert(gd != NULL);
+ 
+@@ -79,14 +217,28 @@ grid_check_is_clear(struct grid *gd)
+ 	for (yy = 0; yy < ny; yy++) {
+ 		gl = &gd->linedata[yy];
+ 
+-		assert(gl->celldata == NULL);
+-		assert(gl->cellused == 0);
+-		assert(gl->cellsize == 0);
+-		assert(gl->extddata == NULL);
+-		assert(gl->extdsize == 0);
+-		assert(gl->flags == 0);
+-		assert(gl->time == 0);
++		if (gl->celldata != NULL || gl->cellused != 0 ||
++		    gl->cellsize != 0 || gl->extddata != NULL ||
++		    gl->extdsize != 0 || gl->flags != 0 || gl->time != 0) {
++			if (ndirty++ == 0)
++				first_dirty = yy;
++		}
+ 	}
++	if (ndirty == 0)
++		return;
++
++	grid_report_dirty(gd, first_dirty, ndirty);
++
++	yy = first_dirty;
++	gl = &gd->linedata[yy];
++	assert(gl->celldata == NULL);
++	assert(gl->cellused == 0);
++	assert(gl->cellsize == 0);
++	assert(gl->extddata == NULL);
++	assert(gl->extdsize == 0);
++	assert(gl->flags == 0);
++	assert(gl->time == 0);
++	abort();
+ }
+ #else
+ void
+@@ -366,6 +518,9 @@ grid_create(u_int sx, u_int sy, u_int hlimit)
+ 	if (gd->sy != 0)
+ 		gd->linedata = xcalloc(gd->sy, sizeof *gd->linedata);
+ 
++#ifdef __APPLE__
++	grid_lifelog_record(gd->linedata, gd->sy, 1);
++#endif
+ 	grid_check_is_clear(gd);
+ 	return (gd);
+ }
+@@ -375,6 +530,9 @@ void
+ grid_destroy(struct grid *gd)
+ {
+ 	grid_free_lines(gd, 0, gd->hsize + gd->sy);
++#ifdef __APPLE__
++	grid_lifelog_record(gd->linedata, gd->hsize + gd->sy, 0);
++#endif
+ 	free(gd->linedata);
+ 	free(gd);
+ }
+-- 
+2.49.0
+

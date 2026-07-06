@@ -1,5 +1,15 @@
 # Fix plan
 
+> **2026-07-06: superseded by `analysis-2026-07-06.md`.** The plan below was
+> largely executed: source + binary analysis done, instrumented/ASAN builds made,
+> upstream issues rechecked (#4777 etc. are partial-fix-then-persist; #5302 is the
+> live one), and stronger tooling than plain ASAN is in place (free-quarantine
+> interposer, dirty-calloc prober, forensic grid reporter). Key correction to the
+> diagnosis below: `grid_free_line()` is NOT freeing a stale grid pointer of its
+> own grid — it frees garbage found inside a freshly calloc'd linedata block,
+> i.e. the corruption predates copy-mode entry and lives in allocator-block
+> recycling (Apple bug or tmux UAF write). See the analysis doc.
+
 ## Current diagnosis
 
 The crash path is tmux copy-mode initialization, triggered by mouse wheel scrollback.
