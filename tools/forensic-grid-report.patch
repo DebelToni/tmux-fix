@@ -1,7 +1,8 @@
 From e9e979fd76ecd0f144ec18d464920c03a531a1a2 Mon Sep 17 00:00:00 2001
 From: DebelToni <anton.ivanov.hristov@gmail.com>
 Date: Mon, 6 Jul 2026 02:14:21 +0200
-Subject: [PATCH] Forensic corruption report for grid_check_is_clear on macOS
+Subject: [PATCH 1/2] Forensic corruption report for grid_check_is_clear on
+ macOS
 
 On dirty-fresh-grid detection, append a detailed report to
 ~/.tmux-grid-corruption.log (hexdump of dirty grid_line structs,
@@ -224,6 +225,76 @@ index d03352f0..bdef9f4e 100644
  	free(gd->linedata);
  	free(gd);
  }
+-- 
+2.49.0
+
+
+From 3625d5a3a23da7fa0078c03f668e7db93372bff0 Mon Sep 17 00:00:00 2001
+From: DebelToni <anton.ivanov.hristov@gmail.com>
+Date: Tue, 7 Jul 2026 17:53:00 +0200
+Subject: [PATCH 2/2] Record system context (pressure, uptime, wake) in
+ corruption report
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+---
+ grid.c | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/grid.c b/grid.c
+index bdef9f4e..860b6b96 100644
+--- a/grid.c
++++ b/grid.c
+@@ -62,6 +62,7 @@ static const struct grid_cell_entry grid_cleared_entry = {
+ #ifdef __APPLE__
+ #include <malloc/malloc.h>
+ #include <fcntl.h>
++#include <sys/sysctl.h>
+ #include <time.h>
+ #include <unistd.h>
+ 
+@@ -114,6 +115,34 @@ grid_report_append(char *buf, size_t sz, size_t off, const char *fmt, ...)
+ 	return (off);
+ }
+ 
++/*
++ * System state at the moment corruption is detected: the theory needs
++ * real-world conditions (memory pressure, sleep/wake), so record them
++ * in the report itself. pressure: 1=normal 2=warning 4=critical.
++ */
++static size_t
++grid_report_sysctx(char *buf, size_t sz, size_t off)
++{
++	int		 pressure = -1;
++	struct timeval	 tv;
++	size_t		 len;
++	time_t		 now = time(NULL);
++	long long	 up = -1, wake = -1;
++
++	len = sizeof pressure;
++	sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure,
++	    &len, NULL, 0);
++	len = sizeof tv;
++	if (sysctlbyname("kern.boottime", &tv, &len, NULL, 0) == 0)
++		up = (long long)(now - tv.tv_sec);
++	len = sizeof tv;
++	if (sysctlbyname("kern.waketime", &tv, &len, NULL, 0) == 0)
++		wake = (long long)(now - tv.tv_sec);
++	return (grid_report_append(buf, sz, off,
++	    "system: pressure=%d uptime_s=%lld since_wake_s=%lld\n",
++	    pressure, up, wake));
++}
++
+ static void
+ grid_report_dirty(struct grid *gd, u_int first_dirty, u_int ndirty)
+ {
+@@ -143,6 +172,7 @@ grid_report_dirty(struct grid *gd, u_int first_dirty, u_int ndirty)
+ 	    gd->hsize, gd->hscrolled, gd->hlimit, gd->flags,
+ 	    (void *)gd->linedata, ny, ny * sizeof *gd->linedata,
+ 	    malloc_size(gd->linedata), first_dirty, ndirty, ny);
++	off = grid_report_sysctx(buf, sizeof buf, off);
+ 
+ 	shown = 0;
+ 	for (yy = first_dirty; yy < ny && shown < 8; yy++) {
 -- 
 2.49.0
 

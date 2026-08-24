@@ -44,6 +44,18 @@ window_pane_set_mode
 cmd_copy_mode_exec
 ```
 
+Second signature seen 2026-07-07 (same corruption, resize path — see
+`incidents/2026-07-07-173412/summary.md`):
+
+```text
+__stack_chk_fail            (stack canary smash at grid_reflow epilogue)
+grid_reflow
+screen_resize_cursor
+window_pane_resize
+layout_fix_panes
+resize_window
+```
+
 Current user preference:
 
 ```text

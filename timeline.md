@@ -122,6 +122,46 @@ b69c20d Restore mouse copy-mode click bindings
   only a long-lived instrumented daily server will catch this.
 - Full details: `analysis-2026-07-06.md`.
 
+## 2026-07-06 21:58 crash (classic signature, unarmed)
+
+`tmux-2026-07-06-215849.ips`: the original `grid_free_line` copy-mode abort
+again, stock Homebrew 3.6b, before the trap was armed. Machine rebooted at
+22:18; launcher was run at 21:59 and 22:23.
+
+## 2026-07-07 17:28 crash (NEW signature, unarmed) + launcher bug
+
+`tmux-2026-07-07-172800.ips` (report landed in `DiagnosticReports/Retired/`):
+`__stack_chk_fail` — stack canary smash detected at the epilogue of
+`grid_reflow` (offset-verified: `bl __stack_chk_fail` at `tmux+0x30fbc`) —
+during `screen_resize_cursor ← window_pane_resize ← layout_fix_panes ←
+resize_window`. Same stock 3.6b binary. Consistent with corrupt grid line
+data being walked during reflow: same corruption family, resize path instead
+of copy-mode path.
+
+The server was supposed to be armed but was not: the old launcher's
+`start-server \; set-environment ...` server exited (no sessions), and the
+follow-up `new-session -A` started the real server after
+`DYLD_INSERT_LIBRARIES` was unset. Confirmed by `.tmux-quarantine.log`
+(armed-server constructor + immediate destructor stats at 21:59 and 22:23).
+Evidence archived in `incidents/2026-07-07-173412/` (see its `summary.md`).
+
+Fixes/hardening the same day:
+
+- launcher (fixed by ChatGPT) boots via a placeholder session so the armed
+  server survives; (added by Claude) verifies with `lsof` that the server
+  really has `libquarantine.dylib` loaded and refuses to run unarmed.
+- `libquarantine.dylib` logs every fork child (`pthread_atfork`), so the
+  long-lived server pid itself appears in `~/.tmux-quarantine.log` as
+  arming proof (the server is a fork and never ran the constructor).
+- New `tools/sysmon.sh` (auto-started by the launcher): samples memory
+  pressure / free+compressor MB / swap / server RSS / sleep-wake into
+  `~/.tmux-sysmon.log` every 5 min, to correlate the next incident with
+  the suspected real-world triggers.
+- Instrumented build's corruption report now records
+  `system: pressure/uptime/since_wake` (commit `3625d5a3` on `anton-debug`;
+  `install/master-debug` rebuilt; `tools/forensic-grid-report.patch` now
+  contains both commits).
+
 ## Current state
 
 Mouse scrollback is intentionally enabled despite crash risk.

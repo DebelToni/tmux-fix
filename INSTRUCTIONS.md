@@ -35,7 +35,8 @@ Full technical detail lives in `analysis-2026-07-06.md`; this file is the
 | Same but ASAN build (for stress runs only, slower) | `install/master-asan/bin/tmux` |
 | Source for both (patch = branch `anton-debug`, commit `e9e979fd`) | `tmux-src/` (worktree `tmux-src-asan/`) |
 | Free-quarantine interposer (catches stale writes at the culprit; also a mitigation) | `tools/libquarantine.dylib` (source `tools/quarantine.c`) |
-| Daily-server launcher | `tools/run-quarantined-tmux.sh` |
+| Daily-server launcher (verifies arming, starts sysmon) | `tools/run-quarantined-tmux.sh` |
+| System-context sampler (pressure/swap/sleep-wake → `~/.tmux-sysmon.log`) | `tools/sysmon.sh` |
 | Standalone allocator prober | `tools/calloc-prober` |
 | Copy-mode stress harness | `tools/stress-copy-mode.sh` |
 
@@ -49,6 +50,14 @@ TMUX_BIN=$HOME/Documents/tmux-fix/install/master-debug/bin/tmux \
     ~/Documents/tmux-fix/tools/run-quarantined-tmux.sh
 ```
 
+- The launcher prints `armed: server pid NNN, binary ...` on success. Since
+  2026-07-07 it *verifies* (via `lsof`) that the server process really has
+  `libquarantine.dylib` loaded and refuses to continue otherwise — an
+  earlier launcher bug silently started an unarmed server and a crash's
+  evidence was lost (see `incidents/2026-07-07-173412/summary.md`).
+- It also auto-starts `tools/sysmon.sh`, which samples memory pressure,
+  swap, server RSS and sleep/wake into `~/.tmux-sysmon.log` every 5 min
+  and exits by itself when the server dies.
 - Mouse scrollback stays fully enabled — no config compromise.
 - The quarantine makes dirty-block recycling impossible, so the crash
   most likely **stops happening** while armed; if something still writes
@@ -63,9 +72,11 @@ TMUX_BIN=$HOME/Documents/tmux-fix/install/master-debug/bin/tmux \
 mkdir -p ~/Documents/tmux-fix/incidents/$(date +%F-%H%M)
 cd ~/Documents/tmux-fix/incidents/$(date +%F-%H%M)
 cp ~/Library/Logs/DiagnosticReports/tmux-*.ips . 2>/dev/null
+cp ~/Library/Logs/DiagnosticReports/Retired/tmux-*.ips . 2>/dev/null
 cp ~/.tmux-grid-corruption.log . 2>/dev/null   # forensic hexdump report
 cp ~/.tmux-quarantine.log .     2>/dev/null    # look for "CAUGHT stale access"
 cp ~/.tmux-copy-mode.log .      2>/dev/null    # last copy-mode trigger
+cp ~/.tmux-sysmon.log .         2>/dev/null    # system state before the crash
 ```
 
 How to read the evidence (details in `analysis-2026-07-06.md` §3):
@@ -94,7 +105,7 @@ files; binaries/source can be rebuilt (see §6).
 ```sh
 git clone https://github.com/tmux/tmux.git tmux-src && cd tmux-src
 git checkout master
-git am ../tools/forensic-grid-report.patch   # exported copy of e9e979fd
+git am ../tools/forensic-grid-report.patch   # 2 commits: e9e979fd + 3625d5a3
 sh autogen.sh
 ./configure --prefix=$HOME/Documents/tmux-fix/install/master-debug \
     --enable-debug --disable-optimizations --enable-utf8proc --enable-sixel

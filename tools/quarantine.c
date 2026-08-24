@@ -271,6 +271,20 @@ my_realloc(void *ptr, size_t size)
 DYLD_INTERPOSE(my_free, free)
 DYLD_INTERPOSE(my_realloc, realloc)
 
+/*
+ * The tmux server is a fork of the first client, so it never re-runs the
+ * constructor and (until now) never proved in the log that it was armed.
+ * Stamp every fork child; the line whose pid matches the long-lived
+ * server is the arming proof (pane children exec away right after).
+ */
+static void
+quar_atfork_child(void)
+{
+	quar_log("quarantine active in fork child of %ld (%s) "
+	    "threshold=%zu maxbytes=%zu", (long)getppid(), getprogname(),
+	    quar_threshold, quar_maxbytes);
+}
+
 __attribute__((constructor)) static void
 quar_init(void)
 {
@@ -298,6 +312,8 @@ quar_init(void)
 	sigaction(SIGSEGV, &sa, &quar_old_segv);
 	sigaction(SIGBUS, &sa, &quar_old_bus);
 
-	quar_log("quarantine active threshold=%zu maxbytes=%zu",
-	    quar_threshold, quar_maxbytes);
+	pthread_atfork(NULL, NULL, quar_atfork_child);
+
+	quar_log("quarantine active in %s threshold=%zu maxbytes=%zu",
+	    getprogname(), quar_threshold, quar_maxbytes);
 }

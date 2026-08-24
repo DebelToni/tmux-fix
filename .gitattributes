@@ -1,0 +1,2 @@
+# Preserve exact mail-formatted patches, including upstream whitespace.
+tools/*.patch whitespace=-trailing-space,-space-before-tab
